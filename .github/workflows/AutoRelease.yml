@@ -48,6 +48,18 @@ jobs:
       - name: Build release APK
         run: ./gradlew :app:assembleRelease
 
+      - name: Check signing secrets are set
+        env:
+          ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          STORE_PASS: ${{ secrets.SIGNING_KEY_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          KEY_B64: ${{ secrets.SIGNING_KEY_BASE64 }}
+        run: |
+          echo "alias length: ${#ALIAS}"
+          echo "store password length: ${#STORE_PASS}"
+          echo "key password length: ${#KEY_PASS}"
+          echo "keystore base64 length: ${#KEY_B64}"
+
       - name: Sign release APK
         uses: r0adkll/sign-android-release@v1
         id: sign_release_apk
