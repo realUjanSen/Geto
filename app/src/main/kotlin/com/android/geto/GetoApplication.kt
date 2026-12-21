@@ -21,6 +21,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.os.Build
 import com.android.geto.platform.notificationmanager.AndroidNotificationManagerWrapper
+import com.android.geto.shortcut.AppSettingsShortcutPublisher
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -28,6 +29,9 @@ import javax.inject.Inject
 class GetoApplication : Application() {
     @Inject
     lateinit var notificationManagerWrapper: AndroidNotificationManagerWrapper
+
+    @Inject
+    lateinit var appSettingsShortcutPublisher: AppSettingsShortcutPublisher
 
     override fun onCreate() {
         super.onCreate()
@@ -39,5 +43,7 @@ class GetoApplication : Application() {
                 importance = NotificationManager.IMPORTANCE_DEFAULT,
             )
         }
+
+        appSettingsShortcutPublisher.start()
     }
 }
