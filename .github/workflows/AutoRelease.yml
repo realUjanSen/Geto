@@ -10,13 +10,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build_debug_apk:
-    name: "Build debug APK"
+  release:
+    name: "Build, sign and publish release"
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     permissions:
-      contents: read
+      contents: write
 
     steps:
       - name: Checkout
@@ -36,37 +36,38 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses || true
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease
+
+      - name: Sign release APK
+        uses: r0adkll/sign-android-release@v1
+        id: sign_release_apk
         with:
-          name: debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          releaseDirectory: app/build/outputs/apk/release
+          signingKeyBase64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          alias: ${{ secrets.SIGNING_KEY_ALIAS }}
+          keyStorePassword: ${{ secrets.SIGNING_KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        env:
+          BUILD_TOOLS_VERSION: "34.0.0"
 
-  publish_release:
-    name: "Publish release"
-    needs: build_debug_apk
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+      - name: Name the APK and write release notes
+        run: |
+          APK_PATH="app/build/outputs/apk/release/geto-build-${GITHUB_RUN_NUMBER}.apk"
+          mv "${{ steps.sign_release_apk.outputs.signedReleaseFile }}" "$APK_PATH"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
 
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Download debug APK
-        uses: actions/download-artifact@v7
-        with:
-          name: debug-apk
-          path: apk
+          # Release notes come from the commit that was pushed
+          git log -1 --format=%B "$GITHUB_SHA" > release-notes.md
 
       - name: Create GitHub release
         env:
@@ -74,12 +75,6 @@ jobs:
         run: |
           TAG="build-${GITHUB_RUN_NUMBER}"
           TITLE="Build ${GITHUB_RUN_NUMBER} (${GITHUB_REF_NAME})"
-          APK_PATH="apk/geto-build-${GITHUB_RUN_NUMBER}-debug.apk"
-
-          mv apk/app-debug.apk "$APK_PATH"
-
-          # Release notes come from the commit that was pushed
-          git log -1 --format=%B "$GITHUB_SHA" > release-notes.md
 
           gh release create "$TAG" "$APK_PATH" \
             --target "$GITHUB_SHA" \
