@@ -28,4 +28,12 @@
     <string name="start_service">Start service</string>
     <string name="stop_service">Stop service</string>
     <string name="settings_observer_service">Settings Observer Service</string>
+    <string name="check_for_updates">Check for updates</string>
+    <string name="update_idle">Tap to check GitHub for a new build</string>
+    <string name="update_checking">Checking GitHub...</string>
+    <string name="update_up_to_date">You have the latest build</string>
+    <string name="update_available">New build %1$s available. Tap to download.</string>
+    <string name="update_downloading">Downloading...</string>
+    <string name="update_ready">Downloaded. Tap to install.</string>
+    <string name="update_failed">Update check failed: %1$s</string>
 </resources>

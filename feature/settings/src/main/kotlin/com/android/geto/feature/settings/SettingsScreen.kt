@@ -59,9 +59,13 @@ internal fun SettingsRoute(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+
     val settingsUiState by viewModel.settingsUiState.collectAsStateWithLifecycle()
 
     val isServiceRunning by viewModel.isServiceRunning.collectAsStateWithLifecycle()
+
+    val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     SettingsScreen(
         modifier = modifier,
@@ -69,6 +73,30 @@ internal fun SettingsRoute(
         isServiceRunning = isServiceRunning,
         onUpdateTheme = viewModel::updateTheme,
         onUpdateDynamicTheme = viewModel::updateDynamicTheme,
+        updateUiState = updateUiState,
+        onCheckForUpdate = {
+            val state = updateUiState
+
+            when (state) {
+                UpdateUiState.Idle, UpdateUiState.UpToDate, is UpdateUiState.Failed -> {
+                    viewModel.checkForUpdate()
+                }
+
+                is UpdateUiState.Available -> viewModel.downloadUpdate()
+
+                is UpdateUiState.Ready -> {
+                    val intent = if (viewModel.canInstallPackages()) {
+                        viewModel.installIntent(state.file)
+                    } else {
+                        viewModel.unknownSourcesIntent()
+                    }
+
+                    context.startActivity(intent)
+                }
+
+                UpdateUiState.Checking, UpdateUiState.Downloading -> Unit
+            }
+        },
     )
 }
 
@@ -80,6 +108,8 @@ internal fun SettingsScreen(
     isServiceRunning: Boolean,
     onUpdateTheme: (Theme) -> Unit,
     onUpdateDynamicTheme: (Boolean) -> Unit,
+    updateUiState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdate: () -> Unit = {},
 ) {
     Box(
         modifier = modifier
@@ -97,6 +127,8 @@ internal fun SettingsScreen(
                     isServiceRunning = isServiceRunning,
                     onUpdateDynamicTheme = onUpdateDynamicTheme,
                     onUpdateTheme = onUpdateTheme,
+                    updateUiState = updateUiState,
+                    onCheckForUpdate = onCheckForUpdate,
                 )
             }
         }
@@ -110,6 +142,8 @@ private fun Success(
     isServiceRunning: Boolean,
     onUpdateDynamicTheme: (Boolean) -> Unit,
     onUpdateTheme: (Theme) -> Unit,
+    updateUiState: UpdateUiState,
+    onCheckForUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -157,6 +191,14 @@ private fun Success(
                     ContextCompat.startForegroundService(context, intent)
                 }
             },
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        SettingsColumn(
+            title = stringResource(R.string.check_for_updates),
+            subtitle = updateUiState.getSubtitle(),
+            onClick = onCheckForUpdate,
         )
     }
 
@@ -239,6 +281,17 @@ private fun SettingsColumn(
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+@Composable
+private fun UpdateUiState.getSubtitle(): String = when (this) {
+    UpdateUiState.Idle -> stringResource(R.string.update_idle)
+    UpdateUiState.Checking -> stringResource(R.string.update_checking)
+    UpdateUiState.UpToDate -> stringResource(R.string.update_up_to_date)
+    is UpdateUiState.Available -> stringResource(R.string.update_available, tag)
+    UpdateUiState.Downloading -> stringResource(R.string.update_downloading)
+    is UpdateUiState.Ready -> stringResource(R.string.update_ready)
+    is UpdateUiState.Failed -> stringResource(R.string.update_failed, message)
 }
 
 @Composable

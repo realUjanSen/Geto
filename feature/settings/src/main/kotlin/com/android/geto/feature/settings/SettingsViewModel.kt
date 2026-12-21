@@ -17,21 +17,28 @@
  */
 package com.android.geto.feature.settings
 
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.geto.domain.model.Theme
 import com.android.geto.domain.repository.UserDataRepository
+import com.android.geto.platform.appupdate.AppUpdater
 import com.android.geto.platform.service.SettingsObserverService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted.Companion.WhileSubscribed
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val userDataRepository: UserDataRepository,
+    private val appUpdater: AppUpdater,
 ) : ViewModel() {
     val settingsUiState = userDataRepository.userData.map(SettingsUiState::Success).stateIn(
         scope = viewModelScope,
@@ -45,6 +52,11 @@ class SettingsViewModel @Inject constructor(
         initialValue = false,
     )
 
+    private val _updateUiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateUiState: StateFlow<UpdateUiState> = _updateUiState.asStateFlow()
+
+    private var pendingUpdate: AppUpdater.CheckResult.Available? = null
+
     fun updateTheme(theme: Theme) {
         viewModelScope.launch {
             userDataRepository.updateTheme(theme = theme)
@@ -56,4 +68,41 @@ class SettingsViewModel @Inject constructor(
             userDataRepository.updateDynamicTheme(dynamicTheme = dynamicTheme)
         }
     }
+
+    fun checkForUpdate() {
+        viewModelScope.launch {
+            _updateUiState.value = UpdateUiState.Checking
+
+            _updateUiState.value = when (val result = appUpdater.checkForUpdate()) {
+                is AppUpdater.CheckResult.Available -> {
+                    pendingUpdate = result
+                    UpdateUiState.Available(tag = result.tag)
+                }
+
+                AppUpdater.CheckResult.UpToDate -> UpdateUiState.UpToDate
+
+                is AppUpdater.CheckResult.Failed -> UpdateUiState.Failed(message = result.message)
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        val update = pendingUpdate ?: return
+
+        viewModelScope.launch {
+            _updateUiState.value = UpdateUiState.Downloading
+
+            _updateUiState.value = try {
+                UpdateUiState.Ready(file = appUpdater.download(update))
+            } catch (e: Exception) {
+                UpdateUiState.Failed(message = e.message ?: "download failed")
+            }
+        }
+    }
+
+    fun canInstallPackages(): Boolean = appUpdater.canInstallPackages()
+
+    fun installIntent(file: File): Intent = appUpdater.installIntent(file)
+
+    fun unknownSourcesIntent(): Intent = appUpdater.unknownSourcesIntent()
 }
